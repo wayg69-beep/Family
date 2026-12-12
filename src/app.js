@@ -431,11 +431,18 @@ async function megaLogin() {
   return megaSt;
 }
 async function megaFolder(st) {
+  // номер в ссылке — не внутренний номер папки, поэтому ищем её в аккаунте по содержимому
   const link = await linkOf('mega');
-  const m = link.match(/folder\/([^#\/?]+)/) || link.match(/#F!([^!]+)!/);
-  const h = m && m[1];
-  const f = h && (st.files[h] || Object.values(st.files).find((x) => x.nodeId === h));
-  if (!f) throw new Error('Папка не найдена в этом аккаунте MEGA');
+  const root = File.fromURL(link);
+  await withTimeout(root.loadAttributes(), 30000);
+  const kids = (root.children || []).map((c) => c.nodeId);
+  const dirs = Object.values(st.files).filter((f) => f.directory);
+  let f = kids.length ? dirs.find((d) => (d.children || []).some((ch) => kids.includes(ch.nodeId))) : null;
+  if (!f) {   // пустая папка — ищем по имени
+    const same = dirs.filter((d) => d.name === root.name);
+    if (same.length === 1) f = same[0];
+  }
+  if (!f) throw new Error('Папка не найдена в этом аккаунте MEGA (проверь, что вошла в тот аккаунт, где лежит папка)');
   return f;
 }
 async function megaUpload(name, text) {
