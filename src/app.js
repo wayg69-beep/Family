@@ -430,6 +430,8 @@ async function megaLogin() {
   megaSt = await withTimeout(new Storage({ email, password, keepalive: false }).ready, 90000);
   return megaSt;
 }
+const nmOf = (d) => String(d.name || (d.attributes && d.attributes.n) || '').trim();
+const norm = (t) => String(t || '').toLowerCase().replace(/\s+/g, ' ').trim();
 async function megaFolder(st) {
   // номер в ссылке — не внутренний номер папки, поэтому ищем её в аккаунте несколькими способами
   const link = await linkOf('mega');
@@ -437,26 +439,50 @@ async function megaFolder(st) {
   await withTimeout(root.loadAttributes(), 30000);
   const kids = root.children || [];
   const ids = kids.map((c) => c.nodeId), names = kids.map((c) => c.name);
-  const all = Object.values(st.files || {});
+  const files = st.files || {};
+  const all = Object.values(files);
   const dirs = all.filter((f) => f.directory);
   const hasKid = (d, test) => (d.children || []).some(test);
+  const info = [];
   let f = null;
+
+  // 1. имя, вписанное вручную
   const typed = (await pget('mfolder')).trim();
   if (typed) {
-    const same = dirs.filter((d) => d.name === typed);
+    const same = dirs.filter((d) => norm(nmOf(d)) === norm(typed));
     f = same.find((d) => hasKid(d, (ch) => names.includes(ch.name))) || same[0] || null;
   }
+  // 2. внутренний номер корня папки из ссылки
+  if (!f && root.nodeId && files[root.nodeId] && files[root.nodeId].directory) f = files[root.nodeId];
+  // 3. список опубликованных ссылок аккаунта: номер из ссылки -> настоящий номер папки
+  if (!f) {
+    const m = link.match(/folder\/([^#\/?]+)/) || link.match(/#F!([^!]+)!/);
+    const ph = m && m[1];
+    if (ph && st.api) {
+      try {
+        const r = await withTimeout(st.api.request({ a: 'f', c: 1 }), 90000);
+        const list = (r && r.ph) || [];
+        info.push('опубликованных ссылок в аккаунте: ' + list.length);
+        const e = list.find((x) => x.ph === ph);
+        if (e && files[e.h]) f = files[e.h];
+      } catch (e) { info.push('список ссылок: ' + (e.message || e)); }
+    }
+  }
+  // 4. по файлам внутри
   if (!f && ids.length) {
     const k = all.find((x) => ids.includes(x.nodeId));
     if (k) f = k.parent || dirs.find((d) => hasKid(d, (ch) => ch.nodeId === k.nodeId)) || null;
   }
+  // 5. по имени папки из ссылки
   if (!f && root.name) {
-    const same = dirs.filter((d) => d.name === root.name);
+    const same = dirs.filter((d) => norm(nmOf(d)) === norm(root.name));
     f = same.find((d) => hasKid(d, (ch) => names.includes(ch.name))) || same[0] || null;
   }
   if (!f) {
-    throw new Error(`Папка не найдена. В аккаунте файлов: ${all.length}, папок: ${dirs.length} (${dirs.slice(0, 12).map((d) => d.name).join(', ')}). `
-      + `Имя папки из ссылки: «${root.name}». Впиши точное имя папки в поле «MEGA: имя папки» в настройках.`);
+    const named = dirs.filter((d) => nmOf(d));
+    throw new Error(`Папка не найдена. В аккаунте узлов: ${all.length}, папок: ${dirs.length}, из них с читаемым именем: ${named.length}. `
+      + `Файлов из ссылки найдено в аккаунте: ${ids.filter((i) => files[i]).length} из ${ids.length}. ${info.join('; ')}. `
+      + `Имя папки из ссылки: «${root.name}». Примеры папок: ${named.slice(0, 10).map(nmOf).join(', ') || 'нет'}.`);
   }
   return f;
 }
