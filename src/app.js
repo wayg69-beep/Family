@@ -1,4 +1,4 @@
-import { File } from 'megajs';
+import { File, Storage } from 'megajs';
 import { registerPlugin, CapacitorHttp } from '@capacitor/core';
 import { Filesystem, Directory } from '@capacitor/filesystem';
 import { Preferences } from '@capacitor/preferences';
@@ -14,6 +14,8 @@ const $ = (id) => document.getElementById(id);
 
 let cloud = [];        // {kind:'mega'|'yandex', name, size, ...}
 let local = new Map(); // имя -> размер
+let localT = new Map(); // имя -> время изменения
+let megaSt = null;
 let view = 'cloud';
 let busy = false;
 let progCb = null;
@@ -38,6 +40,23 @@ function icon(n) {
   if (m.startsWith('audio')) return '🎵';
   if (e === 'pdf') return '📕';
   return '📄';
+}
+function typeClass(n) {
+  const e = ext(n), m = mime(n);
+  if (isText(n)) return 't-txt';
+  if (e === 'apk') return 't-apk';
+  if (m.startsWith('image')) return 't-img';
+  if (m.startsWith('video')) return 't-vid';
+  if (m.startsWith('audio')) return 't-aud';
+  if (e === 'pdf') return 't-pdf';
+  if (['doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx'].includes(e)) return 't-doc';
+  return 't-oth';
+}
+function msOf(t) {
+  if (!t) return 0;
+  if (t instanceof Date) return t.getTime();
+  const n = Number(t);
+  return n < 1e12 ? n * 1000 : n;
 }
 const safe = (n) => n.replace(/[\\/:*?"<>|]/g, '_');
 const mb = (b) => b < 1048576 ? Math.max(1, Math.round(b / 1024)) + ' КБ' : (b / 1048576).toFixed(1) + ' МБ';
@@ -66,10 +85,10 @@ function setBusy(v) {
 }
 
 async function readLocal() {
-  local = new Map();
+  local = new Map(); localT = new Map();
   try {
     const r = await Filesystem.readdir({ path: FOLDER, directory: DIR });
-    for (const f of r.files) if (f.type !== 'directory') local.set(f.name, f.size);
+    for (const f of r.files) if (f.type !== 'directory') { local.set(f.name, f.size); localT.set(f.name, f.mtime || 0); }
   } catch (e) { /* папки ещё нет */ }
 }
 
@@ -83,7 +102,7 @@ function render() {
       done: !isText(c.name) && local.get(safe(c.name)) === c.size
     }));
   } else {
-    items = [...local.entries()].map(([name, size]) => ({ name, size, done: true }));
+    items = [...local.entries()].map(([name, size]) => ({ name, size, done: true })).sort((a, b) => (localT.get(b.name) || 0) - (localT.get(a.name) || 0));
   }
   if (!items.length) {
     const d = document.createElement('div');
@@ -93,7 +112,7 @@ function render() {
   }
   for (const it of items) {
     const t = document.createElement('div');
-    t.className = 'tile' + (it.text ? ' txt' : it.done ? ' ok' : '');
+    t.className = 'tile ' + typeClass(it.name) + (it.text ? ' txt' : it.done ? ' ok' : '');
     t.innerHTML = '<div class="ico"></div><div class="nm"></div><div class="st"></div>';
     t.children[0].textContent = icon(it.name);
     t.children[1].textContent = it.text ? it.name.replace(/\.txt$/i, '') : it.name;
@@ -102,6 +121,7 @@ function render() {
     t.onclick = () => tap(it);
     grid.appendChild(t);
   }
+  fillDel();
   $('title').textContent = view === 'cloud' ? 'Все файлы' : 'Скачанные';
   $('bView').className = view === 'cloud' ? 'orange' : 'pink';
   $('bView').innerHTML = view === 'cloud' ? '📁<br>Скачанные' : '☁️<br>Все файлы';
@@ -149,7 +169,7 @@ async function listMega(link) {
   const out = [];
   (function walk(n) {
     for (const c of n.children || []) {
-      if (c.directory) walk(c); else out.push({ kind: 'mega', name: c.name, size: c.size, node: c });
+      if (c.directory) walk(c); else out.push({ kind: 'mega', name: c.name, size: c.size, node: c, ts: msOf(c.timestamp) });
     }
   })(root);
   return out;
@@ -186,10 +206,10 @@ async function listYandex(link) {
   const out = [];
   async function walk(path) {
     const d = await yget(`${YAPI}?public_key=${encodeURIComponent(link)}&limit=1000` + (path ? `&path=${encodeURIComponent(path)}` : ''));
-    if (d.type === 'file') { out.push({ kind: 'yandex', key: link, path: '', name: d.name, size: d.size || 0 }); return; }
+    if (d.type === 'file') { out.push({ kind: 'yandex', key: link, path: '', name: d.name, size: d.size || 0, ts: Date.parse(d.modified || d.created) || 0 }); return; }
     for (const i of (d._embedded && d._embedded.items) || []) {
       if (i.type === 'dir') await walk(i.path);
-      else out.push({ kind: 'yandex', key: link, path: i.path, name: i.name, size: i.size || 0 });
+      else out.push({ kind: 'yandex', key: link, path: i.path, name: i.name, size: i.size || 0, ts: Date.parse(i.modified || i.created) || 0 });
     }
   }
   await walk('');
@@ -304,6 +324,7 @@ async function refresh() {
   if (bad === links.length) {
     say('Нет связи или неверная ссылка: ' + lastErr, true);
   } else {
+    all.sort((a, b) => (b.ts || 0) - (a.ts || 0));   // новые сверху
     cloud = all;
     say(bad ? `Часть папок не открылась (${bad}): ${lastErr}` : (all.length ? 'Файлов: ' + all.length : 'В папке пусто'), !!bad);
   }
@@ -346,9 +367,148 @@ async function clearAll() {
   setBusy(false);
 }
 
+/* ---------- отправка и удаление в облаке (для владельца) ---------- */
+async function pget(k) {
+  let v = '';
+  try { v = (await Preferences.get({ key: k })).value || ''; } catch (e) {}
+  if (!v) { try { v = localStorage.getItem(k) || ''; } catch (e) {} }
+  return v;
+}
+async function pset(k, v) {
+  try { await Preferences.set({ key: k, value: v }); } catch (e) {}
+  try { localStorage.setItem(k, v); } catch (e) {}
+}
+const dmsg = (t, err) => { $('dmsg').textContent = t || ''; $('dmsg').style.color = err ? '#ff8a8a' : '#8fe3b0'; };
+const parse = (d) => (typeof d === 'string' ? JSON.parse(d) : d);
+const idOf = (u) => u.split(/[?#]/)[0].split('/').filter(Boolean).pop();
+async function linkOf(kind) {
+  const re = kind === 'yandex' ? /disk\.yandex\.|yadi\.sk|disk\.360\./i : /mega\.(nz|io|co\.nz)/i;
+  const l = lines(await getLink()).find((x) => re.test(x));
+  if (!l) throw new Error('Нет ссылки на папку ' + (kind === 'yandex' ? 'Яндекса' : 'MEGA'));
+  return l;
+}
+
+// Яндекс
+const YD = 'https://cloud-api.yandex.net/v1/disk';
+async function yauth(method, url) {
+  const t = (await pget('ytoken')).trim();
+  if (!t) throw new Error('Не указан токен Яндекса');
+  return withTimeout(CapacitorHttp.request({ method, url, headers: { Authorization: 'OAuth ' + t } }), 30000);
+}
+async function yFolder(link) {
+  const r = await yauth('GET', `${YD}/resources/public?limit=200`);
+  if (r.status !== 200) throw new Error('Яндекс: код ' + r.status + ' (проверь токен)');
+  const id = idOf(link);
+  const f = (parse(r.data).items || []).find((i) => i.public_url && idOf(i.public_url) === id);
+  if (!f) throw new Error('Эта папка не найдена на твоём Яндекс Диске (она должна быть опубликована с твоего аккаунта)');
+  return f.path.replace(/\/$/, '');
+}
+async function yandexUpload(name, text) {
+  const folder = await yFolder(await linkOf('yandex'));
+  const r = await yauth('GET', `${YD}/resources/upload?path=${encodeURIComponent(folder + '/' + name)}&overwrite=true`);
+  if (r.status !== 200) throw new Error('Яндекс: код ' + r.status);
+  const href = parse(r.data).href;
+  const u = await withTimeout(CapacitorHttp.put({
+    url: href, headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+    data: toB64(new TextEncoder().encode(text)), dataType: 'file'
+  }), 30000);
+  if (u.status >= 300) throw new Error('Яндекс: загрузка не удалась, код ' + u.status);
+}
+async function yandexDelete(c) {
+  if (!c.path) throw new Error('Этот файл нельзя удалить (ссылка на один файл)');
+  const folder = await yFolder(c.key);
+  const r = await yauth('DELETE', `${YD}/resources?path=${encodeURIComponent(folder + c.path)}&permanently=true`);
+  if (r.status >= 300) throw new Error('Яндекс: код ' + r.status);
+}
+
+// MEGA (нужны почта и пароль аккаунта, в котором лежит эта папка)
+async function megaLogin() {
+  if (megaSt) return megaSt;
+  const email = (await pget('memail')).trim(), password = await pget('mpass');
+  if (!email || !password) throw new Error('Не указаны почта и пароль MEGA');
+  dmsg('Вхожу в MEGA (до минуты)…');
+  megaSt = await withTimeout(new Storage({ email, password, keepalive: false }).ready, 90000);
+  return megaSt;
+}
+async function megaFolder(st) {
+  const link = await linkOf('mega');
+  const m = link.match(/folder\/([^#\/?]+)/) || link.match(/#F!([^!]+)!/);
+  const h = m && m[1];
+  const f = h && (st.files[h] || Object.values(st.files).find((x) => x.nodeId === h));
+  if (!f) throw new Error('Папка не найдена в этом аккаунте MEGA');
+  return f;
+}
+async function megaUpload(name, text) {
+  const st = await megaLogin();
+  const folder = await megaFolder(st);
+  for (const ch of folder.children || []) if (ch.name === name) await ch.delete(true);
+  const bytes = new TextEncoder().encode(text);
+  await withTimeout(folder.upload({ name, size: bytes.length }, bytes).complete, 60000);
+}
+async function megaDelete(c) {
+  const st = await megaLogin();
+  const f = st.files[c.node.nodeId];
+  if (!f) throw new Error('Файл не найден в аккаунте MEGA');
+  await f.delete(true);
+}
+
+function fillDel() {
+  const s = $('delSel'); if (!s) return;
+  s.innerHTML = '';
+  cloud.forEach((c, i) => {
+    const o = document.createElement('option');
+    o.value = i; o.textContent = (c.kind === 'yandex' ? 'Я · ' : 'M · ') + c.name;
+    s.appendChild(o);
+  });
+}
+
+async function saveAll() {
+  const v = lines($('link').value).join('\n');
+  if (v) await setLink(v);   // пустое значение ссылку не затирает
+  await pset('ytoken', $('ytoken').value.trim());
+  await pset('memail', $('memail').value.trim());
+  await pset('mpass', $('mpass').value);
+  megaSt = null;
+}
+
+async function sendText() {
+  const name = safe($('tname').value.trim()), body = $('tbody').value;
+  if (!name || !body.trim()) { dmsg('Заполни название и текст', true); return; }
+  const fn = name + '.txt';
+  $('bSend').disabled = true;
+  try {
+    await saveAll();
+    dmsg('Отправляю…');
+    if ($('dest').value === 'yandex') await yandexUpload(fn, body); else await megaUpload(fn, body);
+    dmsg('✓ Отправлено: ' + fn);
+    $('tbody').value = '';
+    await refresh();
+  } catch (e) { dmsg('Ошибка: ' + (e.message || e), true); }
+  $('bSend').disabled = false;
+}
+
+async function deleteCloud() {
+  const c = cloud[+$('delSel').value];
+  if (!c) { dmsg('Нечего удалять', true); return; }
+  if (!confirm(`Удалить «${c.name}» из облака навсегда?`)) return;
+  $('bDel').disabled = true;
+  try {
+    await saveAll();
+    dmsg('Удаляю…');
+    if (c.kind === 'yandex') await yandexDelete(c); else await megaDelete(c);
+    dmsg('✓ Удалено: ' + c.name);
+    await refresh();
+  } catch (e) { dmsg('Ошибка: ' + (e.message || e), true); }
+  $('bDel').disabled = false;
+}
+
 // настройки: долгое нажатие на заголовок
 function showDlg() {
   getLink().then((v) => { $('link').value = v; });
+  pget('ytoken').then((v) => { $('ytoken').value = v; });
+  pget('memail').then((v) => { $('memail').value = v; });
+  pget('mpass').then((v) => { $('mpass').value = v; });
+  fillDel(); dmsg('');
   $('dlg').style.display = 'flex';
 }
 let pressTimer;
@@ -356,11 +516,12 @@ $('title').addEventListener('touchstart', () => { pressTimer = setTimeout(showDl
 ['touchend', 'touchmove', 'touchcancel'].forEach((ev) => $('title').addEventListener(ev, () => clearTimeout(pressTimer)));
 $('bCancel').onclick = () => { $('dlg').style.display = 'none'; };
 $('bSave').onclick = async () => {
-  const v = $('link').value.trim().split(/\s+/).filter(Boolean).join('\n');
-  if (v) await setLink(v);   // пустое значение ссылку не затирает
+  await saveAll();
   $('dlg').style.display = 'none';
   refresh();
 };
+$('bSend').onclick = sendText;
+$('bDel').onclick = deleteCloud;
 
 $('bRefresh').onclick = refresh;
 $('bAll').onclick = downloadAll;
