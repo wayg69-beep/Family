@@ -5,6 +5,7 @@ import { Preferences } from '@capacitor/preferences';
 import { Clipboard } from '@capacitor/clipboard';
 import { FileOpener } from '@capacitor-community/file-opener';
 import { DEFAULT_LINK } from './link.js';
+import { VERSION } from './version.js';
 
 const Installer = registerPlugin('Installer');
 const DIR = Directory.External;   // Android/data/com.family.files/files
@@ -39,19 +40,20 @@ function icon(n) {
   return '📄';
 }
 const safe = (n) => n.replace(/[\\/:*?"<>|]/g, '_');
-const mb = (b) => (b / 1048576).toFixed(1) + ' МБ';
+const mb = (b) => b < 1048576 ? Math.max(1, Math.round(b / 1024)) + ' КБ' : (b / 1048576).toFixed(1) + ' МБ';
 const say = (t, err) => { $('status').textContent = t || ''; $('status').className = err ? 'err' : ''; };
 const progress = (p) => { $('bar').style.display = p == null ? 'none' : 'block'; if (p != null) $('bar').firstChild.style.width = Math.min(100, p) + '%'; };
 const withTimeout = (pr, ms) => Promise.race([pr, new Promise((_, rej) => setTimeout(() => rej(new Error('Долго нет ответа')), ms))]);
 
-// Ссылки хранятся в двух местах + могут быть вшиты в приложение
+// Ссылки: вшитые в приложение + сохранённые на телефоне (объединяются, поэтому не теряются)
+const lines = (t) => (t || '').split(/\s+/).filter(Boolean);
 async function getLink() {
   let v = '';
   try { v = (await Preferences.get({ key: 'link' })).value || ''; } catch (e) {}
   if (!v) { try { v = localStorage.getItem('link') || ''; } catch (e) {} }
-  if (!v) v = DEFAULT_LINK || '';
-  if (v) await setLink(v);
-  return v;
+  const all = [...new Set([...lines(DEFAULT_LINK), ...lines(v)])].join('\n');
+  if (all) await setLink(all);
+  return all;
 }
 async function setLink(v) {
   try { await Preferences.set({ key: 'link', value: v }); } catch (e) {}
@@ -201,6 +203,7 @@ async function yandexHref(c) {
 async function yandexDownload(c, label) {
   const href = await yandexHref(c);
   const path = `${FOLDER}/${safe(c.name)}`;
+  try { await Filesystem.mkdir({ path: FOLDER, directory: DIR, recursive: true }); } catch (e) {}
   try { await Filesystem.deleteFile({ path, directory: DIR }); } catch (e) {}
   let last = Date.now(), wd;
   progCb = (got, total) => {
@@ -372,6 +375,7 @@ window.addEventListener('error', (e) => say('Сбой: ' + e.message, true));
 window.addEventListener('unhandledrejection', (e) => { say('Сбой: ' + ((e.reason && e.reason.message) || e.reason), true); setBusy(false); });
 
 (async () => {
+  $('ver').textContent = 'сборка ' + VERSION;
   try { Filesystem.addListener('progress', (p) => { if (progCb) progCb(p.bytes, p.contentLength); }); } catch (e) {}
   try { await Filesystem.requestPermissions(); } catch (e) {}
   await readLocal(); render(); await refresh();
