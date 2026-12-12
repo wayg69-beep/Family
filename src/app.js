@@ -431,18 +431,33 @@ async function megaLogin() {
   return megaSt;
 }
 async function megaFolder(st) {
-  // номер в ссылке — не внутренний номер папки, поэтому ищем её в аккаунте по содержимому
+  // номер в ссылке — не внутренний номер папки, поэтому ищем её в аккаунте несколькими способами
   const link = await linkOf('mega');
   const root = File.fromURL(link);
   await withTimeout(root.loadAttributes(), 30000);
-  const kids = (root.children || []).map((c) => c.nodeId);
-  const dirs = Object.values(st.files).filter((f) => f.directory);
-  let f = kids.length ? dirs.find((d) => (d.children || []).some((ch) => kids.includes(ch.nodeId))) : null;
-  if (!f) {   // пустая папка — ищем по имени
-    const same = dirs.filter((d) => d.name === root.name);
-    if (same.length === 1) f = same[0];
+  const kids = root.children || [];
+  const ids = kids.map((c) => c.nodeId), names = kids.map((c) => c.name);
+  const all = Object.values(st.files || {});
+  const dirs = all.filter((f) => f.directory);
+  const hasKid = (d, test) => (d.children || []).some(test);
+  let f = null;
+  const typed = (await pget('mfolder')).trim();
+  if (typed) {
+    const same = dirs.filter((d) => d.name === typed);
+    f = same.find((d) => hasKid(d, (ch) => names.includes(ch.name))) || same[0] || null;
   }
-  if (!f) throw new Error('Папка не найдена в этом аккаунте MEGA (проверь, что вошла в тот аккаунт, где лежит папка)');
+  if (!f && ids.length) {
+    const k = all.find((x) => ids.includes(x.nodeId));
+    if (k) f = k.parent || dirs.find((d) => hasKid(d, (ch) => ch.nodeId === k.nodeId)) || null;
+  }
+  if (!f && root.name) {
+    const same = dirs.filter((d) => d.name === root.name);
+    f = same.find((d) => hasKid(d, (ch) => names.includes(ch.name))) || same[0] || null;
+  }
+  if (!f) {
+    throw new Error(`Папка не найдена. В аккаунте файлов: ${all.length}, папок: ${dirs.length} (${dirs.slice(0, 12).map((d) => d.name).join(', ')}). `
+      + `Имя папки из ссылки: «${root.name}». Впиши точное имя папки в поле «MEGA: имя папки» в настройках.`);
+  }
   return f;
 }
 async function megaUpload(name, text) {
@@ -475,6 +490,7 @@ async function saveAll() {
   await pset('ytoken', $('ytoken').value.trim());
   await pset('memail', $('memail').value.trim());
   await pset('mpass', $('mpass').value);
+  await pset('mfolder', $('mfolder').value.trim());
   megaSt = null;
 }
 
@@ -515,6 +531,7 @@ function showDlg() {
   pget('ytoken').then((v) => { $('ytoken').value = v; });
   pget('memail').then((v) => { $('memail').value = v; });
   pget('mpass').then((v) => { $('mpass').value = v; });
+  pget('mfolder').then((v) => { $('mfolder').value = v; });
   fillDel(); dmsg('');
   $('dlg').style.display = 'flex';
 }
