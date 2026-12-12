@@ -2,6 +2,7 @@ import { File } from 'megajs';
 import { Filesystem, Directory } from '@capacitor/filesystem';
 import { Preferences } from '@capacitor/preferences';
 import { FileOpener } from '@capacitor-community/file-opener';
+import { DEFAULT_LINK } from './link.js';
 
 const DIR = Directory.External;   // папка приложения: Android/data/com.family.files/files
 const FOLDER = 'Files';
@@ -33,7 +34,23 @@ function icon(n) {
 }
 const safe = (n) => n.replace(/[\\/:*?"<>|]/g, '_');
 const mb = (b) => (b / 1048576).toFixed(1) + ' МБ';
-const say = (t) => { $('status').textContent = t || ''; };
+const say = (t, err) => { $('status').textContent = t || ''; $('status').className = err ? 'err' : ''; };
+const progress = (p) => { $('bar').style.display = p == null ? 'none' : 'block'; if (p != null) $('bar').firstChild.style.width = Math.min(100, p) + '%'; };
+const withTimeout = (pr, ms) => Promise.race([pr, new Promise((_, rej) => setTimeout(() => rej(new Error('Долго нет ответа')), ms))]);
+
+// Ссылка хранится в трёх местах + вшита в приложение
+async function getLink() {
+  let v = '';
+  try { v = (await Preferences.get({ key: 'link' })).value || ''; } catch (e) {}
+  if (!v) { try { v = localStorage.getItem('link') || ''; } catch (e) {} }
+  if (!v) v = DEFAULT_LINK || '';
+  if (v) await setLink(v);
+  return v;
+}
+async function setLink(v) {
+  try { await Preferences.set({ key: 'link', value: v }); } catch (e) {}
+  try { localStorage.setItem('link', v); } catch (e) {}
+}
 
 function setBusy(v) {
   busy = v;
@@ -95,17 +112,43 @@ function toB64(u8) {
 
 async function openFile(name) {
   try {
+    if (ext(name) === 'apk') say('Если Android спросит разрешение — нажми «Настройки» и включи переключатель', false);
     const { uri } = await Filesystem.getUri({ path: `${FOLDER}/${safe(name)}`, directory: DIR });
     await FileOpener.open({ filePath: uri, contentType: mime(name), openWithDefault: true });
   } catch (e) {
-    say('Не получилось открыть: ' + (e.message || e));
+    say('Не получилось открыть: ' + (e.message || e), true);
   }
 }
 
-async function downloadOne(c) {
-  const buf = await c.node.downloadBuffer();
+function fetchNode(c, onProg) {
+  return new Promise((resolve, reject) => {
+    const chunks = []; let got = 0; let last = Date.now();
+    const stream = c.node.download({ maxConnections: 4 });
+    const wd = setInterval(() => {
+      if (Date.now() - last > 60000) { clearInterval(wd); try { stream.destroy(); } catch (e) {} reject(new Error('Нет данных 60 секунд')); }
+    }, 5000);
+    stream.on('data', (ch) => { chunks.push(ch); got += ch.length; last = Date.now(); onProg(got); });
+    stream.on('error', (e) => { clearInterval(wd); reject(e); });
+    stream.on('end', () => {
+      clearInterval(wd);
+      const out = new Uint8Array(got); let o = 0;
+      for (const ch of chunks) { out.set(ch, o); o += ch.length; }
+      resolve(out);
+    });
+  });
+}
+
+async function downloadOne(c, label) {
+  progress(0);
+  const buf = await fetchNode(c, (got) => {
+    const pct = c.size ? (got / c.size) * 100 : 0;
+    say(`${label}${Math.round(pct)}%`);
+    progress(pct);
+  });
+  say('Сохраняю: ' + c.name);
   await save(c.name, buf);
   local.set(safe(c.name), c.size);
+  progress(null);
 }
 
 async function tap(it) {
@@ -113,26 +156,27 @@ async function tap(it) {
   if (it.done) return openFile(it.name);
   setBusy(true);
   try {
-    say('Скачиваю: ' + it.name + ' …');
-    await downloadOne(it.node);
+    await downloadOne(it.node, 'Скачиваю ' + it.name + ': ');
     say('Готово!');
     render();
-    setBusy(false);
-    await openFile(it.name);
   } catch (e) {
-    say('Ошибка скачивания: ' + (e.message || e));
+    progress(null);
+    say('Ошибка: ' + (e.message || e), true);
+    setBusy(false);
+    return;
   }
   setBusy(false);
+  await openFile(it.name);
 }
 
 async function refresh() {
-  const { value: link } = await Preferences.get({ key: 'link' });
-  if (!link) { say('Не указана ссылка'); showDlg(); return; }
+  const link = await getLink();
+  if (!link) { say('Не указана ссылка', true); showDlg(); return; }
   setBusy(true);
   try {
     say('Обновляю список…');
     const root = File.fromURL(link.trim());
-    await root.loadAttributes();
+    await withTimeout(root.loadAttributes(), 30000);
     const out = [];
     (function walk(n) {
       for (const c of n.children || []) {
@@ -143,7 +187,7 @@ async function refresh() {
     await readLocal();
     say(out.length ? 'Файлов: ' + out.length : 'В папке пусто');
   } catch (e) {
-    say('Нет связи или неверная ссылка');
+    say('Нет связи или неверная ссылка: ' + (e.message || e), true);
   }
   render();
   setBusy(false);
@@ -155,28 +199,29 @@ async function downloadAll() {
   setBusy(true);
   try {
     for (let i = 0; i < todo.length; i++) {
-      say(`Скачиваю ${i + 1} из ${todo.length}: ${todo[i].name}`);
-      await downloadOne(todo[i]);
+      await downloadOne(todo[i], `Файл ${i + 1} из ${todo.length}: `);
       render();
     }
     say('Всё скачано ✓');
   } catch (e) {
-    say('Ошибка скачивания: ' + (e.message || e));
+    progress(null);
+    say('Ошибка: ' + (e.message || e), true);
   }
   setBusy(false);
 }
 
 // настройки: долгое нажатие на заголовок
 function showDlg() {
-  Preferences.get({ key: 'link' }).then((r) => { $('link').value = r.value || ''; });
+  getLink().then((v) => { $('link').value = v; });
   $('dlg').style.display = 'flex';
 }
 let pressTimer;
-$('title').addEventListener('touchstart', () => { pressTimer = setTimeout(showDlg, 1500); });
+$('title').addEventListener('touchstart', () => { pressTimer = setTimeout(showDlg, 3000); });
 ['touchend', 'touchmove', 'touchcancel'].forEach((ev) => $('title').addEventListener(ev, () => clearTimeout(pressTimer)));
 $('bCancel').onclick = () => { $('dlg').style.display = 'none'; };
 $('bSave').onclick = async () => {
-  await Preferences.set({ key: 'link', value: $('link').value.trim() });
+  const v = $('link').value.trim();
+  if (v) await setLink(v);   // пустое значение ссылку не затирает
   $('dlg').style.display = 'none';
   refresh();
 };
@@ -189,4 +234,10 @@ $('bView').onclick = async () => {
   render();
 };
 
-(async () => { await readLocal(); render(); await refresh(); })();
+window.addEventListener('error', (e) => say('Сбой: ' + e.message, true));
+window.addEventListener('unhandledrejection', (e) => { say('Сбой: ' + ((e.reason && e.reason.message) || e.reason), true); setBusy(false); });
+
+(async () => {
+  try { await Filesystem.requestPermissions(); } catch (e) {}   // спросит разрешение на файлы, если нужно
+  await readLocal(); render(); await refresh();
+})();
