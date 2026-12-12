@@ -1,9 +1,11 @@
 import { File } from 'megajs';
+import { registerPlugin } from '@capacitor/core';
 import { Filesystem, Directory } from '@capacitor/filesystem';
 import { Preferences } from '@capacitor/preferences';
 import { FileOpener } from '@capacitor-community/file-opener';
 import { DEFAULT_LINK } from './link.js';
 
+const Installer = registerPlugin('Installer');
 const DIR = Directory.External;   // папка приложения: Android/data/com.family.files/files
 const FOLDER = 'Files';
 const $ = (id) => document.getElementById(id);
@@ -112,7 +114,15 @@ function toB64(u8) {
 
 async function openFile(name) {
   try {
-    if (ext(name) === 'apk') say('Если Android спросит разрешение — нажми «Настройки» и включи переключатель', false);
+    if (ext(name) === 'apk') {
+      try {
+        const r = await Installer.canInstall();
+        if (!r.value) {
+          if (confirm('Нужно разрешение на установку программ. Нажми ОК, включи переключатель и вернись назад в приложение.')) await Installer.openSettings();
+          return;
+        }
+      } catch (e) {}
+    }
     const { uri } = await Filesystem.getUri({ path: `${FOLDER}/${safe(name)}`, directory: DIR });
     await FileOpener.open({ filePath: uri, contentType: mime(name), openWithDefault: true });
   } catch (e) {
@@ -124,9 +134,11 @@ function fetchNode(c, onProg) {
   return new Promise((resolve, reject) => {
     const chunks = []; let got = 0; let last = Date.now();
     const stream = c.node.download({ maxConnections: 4 });
+    const t0 = Date.now();
     const wd = setInterval(() => {
-      if (Date.now() - last > 60000) { clearInterval(wd); try { stream.destroy(); } catch (e) {} reject(new Error('Нет данных 60 секунд')); }
-    }, 5000);
+      if (got === 0) say(`Жду ответ MEGA… ${Math.round((Date.now() - t0) / 1000)} с`);
+      if (Date.now() - last > 60000) { clearInterval(wd); try { stream.destroy(); } catch (e) {} reject(new Error('Нет данных 60 секунд (получено ' + got + ' байт)')); }
+    }, 1000);
     stream.on('data', (ch) => { chunks.push(ch); got += ch.length; last = Date.now(); onProg(got); });
     stream.on('error', (e) => { clearInterval(wd); reject(e); });
     stream.on('end', () => {
