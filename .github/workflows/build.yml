@@ -16,12 +16,13 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-      # Сохраняем ключ подписи, чтобы новые версии ставились поверх старой
-      - uses: actions/cache@v4
-        with:
-          path: ~/.android/debug.keystore
-          key: debug-keystore-v1
-      - run: npm install
+
+      # Постоянный ключ подписи: благодаря ему новые версии ставятся поверх старой
+      - name: Постоянный ключ подписи
+        run: |
+          mkdir -p ~/.android
+          echo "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" | base64 -d > ~/.android/debug.keystore
+
       - name: Вшить ссылку на папку (если задана переменная MEGA_LINK)
         env:
           MEGA_LINK: ${{ vars.MEGA_LINK }}
@@ -29,15 +30,75 @@ jobs:
           if [ -n "$MEGA_LINK" ]; then
             node -e "require('fs').writeFileSync('src/link.js','export const DEFAULT_LINK='+JSON.stringify(process.env.MEGA_LINK)+';')"
           fi
+
+      - run: npm install
       - run: npm run build
       - run: npx cap add android
-      - name: Разрешение на установку APK
+
+      - name: Нативный плагин (запрос разрешения на установку)
+        run: |
+          D=android/app/src/main/java/com/family/files
+          cat > $D/MainActivity.java <<'JAVA'
+          package com.family.files;
+
+          import android.os.Bundle;
+          import com.getcapacitor.BridgeActivity;
+
+          public class MainActivity extends BridgeActivity {
+              @Override
+              public void onCreate(Bundle savedInstanceState) {
+                  registerPlugin(InstallerPlugin.class);
+                  super.onCreate(savedInstanceState);
+              }
+          }
+          JAVA
+          cat > $D/InstallerPlugin.java <<'JAVA'
+          package com.family.files;
+
+          import android.content.Intent;
+          import android.net.Uri;
+          import android.os.Build;
+          import android.provider.Settings;
+          import com.getcapacitor.JSObject;
+          import com.getcapacitor.Plugin;
+          import com.getcapacitor.PluginCall;
+          import com.getcapacitor.PluginMethod;
+          import com.getcapacitor.annotation.CapacitorPlugin;
+
+          @CapacitorPlugin(name = "Installer")
+          public class InstallerPlugin extends Plugin {
+              @PluginMethod
+              public void canInstall(PluginCall call) {
+                  boolean ok = Build.VERSION.SDK_INT < 26
+                      || getContext().getPackageManager().canRequestPackageInstalls();
+                  JSObject r = new JSObject();
+                  r.put("value", ok);
+                  call.resolve(r);
+              }
+
+              @PluginMethod
+              public void openSettings(PluginCall call) {
+                  Intent i = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                      Uri.parse("package:" + getContext().getPackageName()));
+                  i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                  getContext().startActivity(i);
+                  call.resolve();
+              }
+          }
+          JAVA
+
+      - name: Разрешение на установку APK и номер версии
         run: |
           sed -i 's#</manifest>#    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\n</manifest>#' android/app/src/main/AndroidManifest.xml
+          sed -i "s/versionCode 1/versionCode ${{ github.run_number }}/" android/app/build.gradle
+          grep -n "versionCode" android/app/build.gradle
+
       - run: npx cap sync android
+
       - name: Сборка
         working-directory: android
         run: ./gradlew assembleDebug
+
       - uses: actions/upload-artifact@v4
         with:
           name: app-apk
