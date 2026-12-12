@@ -90,6 +90,51 @@ jobs:
           }
           JAVA
 
+      - name: Иконка и название «Обменник» (розовая, две стрелки)
+        run: |
+          R=android/app/src/main/res
+          rm -f $R/mipmap-*/ic_launcher*.png
+          find $R -name 'splash.png' -delete
+          mkdir -p $R/drawable $R/mipmap-anydpi $R/mipmap-anydpi-v26
+          cat > $R/drawable/obmen_bg.xml <<'XML'
+          <?xml version="1.0" encoding="utf-8"?>
+          <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+              <solid android:color="#E83E8C"/>
+          </shape>
+          XML
+          cat > $R/drawable/obmen_fg.xml <<'XML'
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp" android:height="108dp"
+              android:viewportWidth="108" android:viewportHeight="108">
+              <path android:fillColor="#FFFFFF" android:pathData="M28,35 H62 V27 L82,40 L62,53 V45 H28 Z"/>
+              <path android:fillColor="#FFFFFF" android:pathData="M80,63 H46 V55 L26,68 L46,81 V73 H80 Z"/>
+          </vector>
+          XML
+          cat > $R/drawable/splash.xml <<'XML'
+          <?xml version="1.0" encoding="utf-8"?>
+          <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+              <item android:drawable="@drawable/obmen_bg"/>
+              <item android:drawable="@drawable/obmen_fg" android:gravity="center"/>
+          </layer-list>
+          XML
+          for N in ic_launcher ic_launcher_round; do
+            cat > $R/mipmap-anydpi/$N.xml <<'XML'
+          <?xml version="1.0" encoding="utf-8"?>
+          <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+              <item android:drawable="@drawable/obmen_bg"/>
+              <item android:drawable="@drawable/obmen_fg"/>
+          </layer-list>
+          XML
+            cat > $R/mipmap-anydpi-v26/$N.xml <<'XML'
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@drawable/obmen_bg"/>
+              <foreground android:drawable="@drawable/obmen_fg"/>
+          </adaptive-icon>
+          XML
+          done
+
       - name: Разрешение на установку APK и номер версии
         run: |
           sed -i 's#</manifest>#    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\n</manifest>#' android/app/src/main/AndroidManifest.xml
