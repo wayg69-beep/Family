@@ -1,4 +1,4 @@
-import { File, Storage } from 'megajs';
+import { File } from 'megajs';
 import { registerPlugin, CapacitorHttp } from '@capacitor/core';
 import { Filesystem, Directory } from '@capacitor/filesystem';
 import { Preferences } from '@capacitor/preferences';
@@ -12,14 +12,35 @@ const DIR = Directory.External;   // Android/data/com.family.files/files
 const FOLDER = 'Files';
 const $ = (id) => document.getElementById(id);
 
-let cloud = [];        // {kind:'mega'|'yandex', name, size, ...}
-let local = new Map(); // имя -> размер
+let cloud = [];         // {kind:'mega'|'yandex', name, size, ts, ...}
+let local = new Map();  // имя -> размер
 let localT = new Map(); // имя -> время изменения
-let megaSt = null;
 let view = 'cloud';
 let busy = false;
 let progCb = null;
+let fresh = new Set();  // новые файлы (мигают пару секунд)
 
+/* ---------- иконки (простые линейные SVG) ---------- */
+const P = {
+  refresh: '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
+  download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/>',
+  folder: '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/><path d="m9 13 2 2 4-4"/>',
+  cloud: '<path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/>',
+  trash: '<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><path d="M10 11v6"/><path d="M14 11v6"/>',
+  pkg: '<path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/>',
+  image: '<rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.09-3.09a2 2 0 0 0-2.82 0L6 21"/>',
+  video: '<rect x="2" y="4" width="20" height="16" rx="3"/><path d="m10 9 5 3-5 3z"/>',
+  music: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
+  doc: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M16 13H8"/><path d="M16 17H8"/><path d="M10 9H8"/>',
+  file: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/>',
+  clip: '<rect width="8" height="4" x="8" y="2" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M9 13h6"/><path d="M9 17h6"/>',
+  copy: '<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  send: '<path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>'
+};
+const svg = (n) => `<svg class="svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[n]}</svg>`;
+
+/* ---------- типы файлов ---------- */
 const MIME = {
   apk: 'application/vnd.android.package-archive',
   jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', heic: 'image/heic',
@@ -31,26 +52,16 @@ const MIME = {
 const ext = (n) => (n.split('.').pop() || '').toLowerCase();
 const mime = (n) => MIME[ext(n)] || '*/*';
 const isText = (n) => ext(n) === 'txt';   // .txt = текст для копирования
-function icon(n) {
+function typeInfo(n) {
   const e = ext(n), m = mime(n);
-  if (isText(n)) return '📋';
-  if (e === 'apk') return '📦';
-  if (m.startsWith('image')) return '🖼️';
-  if (m.startsWith('video')) return '🎬';
-  if (m.startsWith('audio')) return '🎵';
-  if (e === 'pdf') return '📕';
-  return '📄';
-}
-function typeClass(n) {
-  const e = ext(n), m = mime(n);
-  if (isText(n)) return 't-txt';
-  if (e === 'apk') return 't-apk';
-  if (m.startsWith('image')) return 't-img';
-  if (m.startsWith('video')) return 't-vid';
-  if (m.startsWith('audio')) return 't-aud';
-  if (e === 'pdf') return 't-pdf';
-  if (['doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx'].includes(e)) return 't-doc';
-  return 't-oth';
+  if (isText(n)) return { c: 'txt', i: 'clip' };
+  if (e === 'apk') return { c: 'apk', i: 'pkg' };
+  if (m.startsWith('image')) return { c: 'img', i: 'image' };
+  if (m.startsWith('video')) return { c: 'vid', i: 'video' };
+  if (m.startsWith('audio')) return { c: 'aud', i: 'music' };
+  if (e === 'pdf') return { c: 'pdf', i: 'doc' };
+  if (['doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx'].includes(e)) return { c: 'docx', i: 'doc' };
+  return { c: 'oth', i: 'file' };
 }
 function msOf(t) {
   if (!t) return 0;
@@ -64,19 +75,36 @@ const say = (t, err) => { $('status').textContent = t || ''; $('status').classNa
 const progress = (p) => { $('bar').style.display = p == null ? 'none' : 'block'; if (p != null) $('bar').firstChild.style.width = Math.min(100, p) + '%'; };
 const withTimeout = (pr, ms) => Promise.race([pr, new Promise((_, rej) => setTimeout(() => rej(new Error('Долго нет ответа')), ms))]);
 
+/* ---------- настройки и хранение ---------- */
+async function pget(k) {
+  let v = '';
+  try { v = (await Preferences.get({ key: k })).value || ''; } catch (e) {}
+  if (!v) { try { v = localStorage.getItem(k) || ''; } catch (e) {} }
+  return v;
+}
+async function pset(k, v) {
+  try { await Preferences.set({ key: k, value: v }); } catch (e) {}
+  try { localStorage.setItem(k, v); } catch (e) {}
+}
 // Ссылки: вшитые в приложение + сохранённые на телефоне (объединяются, поэтому не теряются)
 const lines = (t) => (t || '').split(/\s+/).filter(Boolean);
 async function getLink() {
-  let v = '';
-  try { v = (await Preferences.get({ key: 'link' })).value || ''; } catch (e) {}
-  if (!v) { try { v = localStorage.getItem('link') || ''; } catch (e) {} }
-  const all = [...new Set([...lines(DEFAULT_LINK), ...lines(v)])].join('\n');
-  if (all) await setLink(all);
+  const all = [...new Set([...lines(DEFAULT_LINK), ...lines(await pget('link'))])].join('\n');
+  if (all) await pset('link', all);
   return all;
 }
-async function setLink(v) {
-  try { await Preferences.set({ key: 'link', value: v }); } catch (e) {}
-  try { localStorage.setItem('link', v); } catch (e) {}
+
+/* ---------- окно подтверждения ---------- */
+function ask(text, ok, danger = true) {
+  return new Promise((res) => {
+    $('askText').textContent = text;
+    $('askOk').textContent = ok || 'Да';
+    $('askOk').className = 'b ' + (danger ? 'red' : 'blue');
+    $('ask').style.display = 'flex';
+    const done = (v) => { $('ask').style.display = 'none'; $('askOk').onclick = $('askNo').onclick = null; res(v); };
+    $('askOk').onclick = () => done(true);
+    $('askNo').onclick = () => done(false);
+  });
 }
 
 function setBusy(v) {
@@ -92,6 +120,9 @@ async function readLocal() {
   } catch (e) { /* папки ещё нет */ }
 }
 
+/* ---------- экран ---------- */
+const keyOf = (c) => `${c.name}|${c.size}|${c.ts || 0}`;
+
 function render() {
   const grid = $('grid');
   grid.innerHTML = '';
@@ -99,10 +130,12 @@ function render() {
   if (view === 'cloud') {
     items = cloud.map((c) => ({
       name: c.name, size: c.size, src: c, text: isText(c.name),
-      done: !isText(c.name) && local.get(safe(c.name)) === c.size
+      done: !isText(c.name) && local.get(safe(c.name)) === c.size,
+      fresh: fresh.has(keyOf(c))
     }));
   } else {
-    items = [...local.entries()].map(([name, size]) => ({ name, size, done: true })).sort((a, b) => (localT.get(b.name) || 0) - (localT.get(a.name) || 0));
+    items = [...local.entries()].map(([name, size]) => ({ name, size, done: true }))
+      .sort((a, b) => (localT.get(b.name) || 0) - (localT.get(a.name) || 0));
   }
   if (!items.length) {
     const d = document.createElement('div');
@@ -111,22 +144,39 @@ function render() {
     grid.appendChild(d);
   }
   for (const it of items) {
+    const ti = typeInfo(it.name);
     const t = document.createElement('div');
-    t.className = 'tile ' + typeClass(it.name) + (it.text ? ' txt' : it.done ? ' ok' : '');
-    t.innerHTML = '<div class="ico"></div><div class="nm"></div><div class="st"></div>';
-    t.children[0].textContent = icon(it.name);
+    t.className = `tile k-${ti.c}` + (it.text ? ' txt' : it.done ? ' ok' : '') + (it.fresh ? ' fresh' : '');
+    let pill;
+    if (it.text) pill = svg('copy') + '<span>Скопировать</span>';
+    else if (it.done) pill = svg('check') + '<span>Открыть</span>';
+    else pill = svg('download') + '<span>Скачать</span>';
+    const sz = (!it.text && !it.done) ? `<div class="sz">${mb(it.size)}</div>` : '';
+    t.innerHTML = `<div class="badge">${svg(ti.i)}</div><div class="nm"></div>${sz}<div class="pill">${pill}</div>`;
     t.children[1].textContent = it.text ? it.name.replace(/\.txt$/i, '') : it.name;
-    t.children[2].textContent = it.text ? 'Нажми — текст скопируется'
-      : it.done ? '✓ Нажми, чтобы открыть' : 'Нажми, чтобы скачать · ' + mb(it.size);
     t.onclick = () => tap(it);
     grid.appendChild(t);
   }
   fillDel();
   $('title').textContent = view === 'cloud' ? 'Все файлы' : 'Скачанные';
-  $('bView').className = view === 'cloud' ? 'orange' : 'pink';
-  $('bView').innerHTML = view === 'cloud' ? '📁<br>Скачанные' : '☁️<br>Все файлы';
+  $('bView').className = 'b ' + (view === 'cloud' ? 'orange' : 'pink');
+  $('bView').innerHTML = view === 'cloud' ? svg('folder') + '<span>Скачанные</span>' : svg('cloud') + '<span>Все файлы</span>';
 }
 
+async function markFresh(list) {
+  let known = null;
+  try { known = JSON.parse((await pget('known')) || 'null'); } catch (e) {}
+  fresh = new Set();
+  if (Array.isArray(known)) {
+    const ks = new Set(known);
+    for (const c of list) if (!ks.has(keyOf(c))) fresh.add(keyOf(c));
+  }
+  const merged = [...new Set([...(Array.isArray(known) ? known : []), ...list.map(keyOf)])].slice(-1000);
+  await pset('known', JSON.stringify(merged));
+  if (fresh.size) setTimeout(() => { fresh.clear(); }, 3500);
+}
+
+/* ---------- файлы ---------- */
 async function save(name, buf) {
   const path = `${FOLDER}/${safe(name)}`;
   const CH = 3 * 512 * 1024;
@@ -150,7 +200,7 @@ async function openFile(name) {
       try {
         const r = await Installer.canInstall();
         if (!r.value) {
-          if (confirm('Нужно разрешение на установку программ. Нажми ОК, включи переключатель и вернись назад в приложение.')) await Installer.openSettings();
+          if (await ask('Нужно разрешение на установку программ. Нажми «Открыть настройки», включи переключатель и вернись назад в приложение.', 'Открыть настройки', false)) await Installer.openSettings();
           return;
         }
       } catch (e) {}
@@ -169,7 +219,8 @@ async function listMega(link) {
   const out = [];
   (function walk(n) {
     for (const c of n.children || []) {
-      if (c.directory) walk(c); else out.push({ kind: 'mega', name: c.name, size: c.size, node: c, ts: msOf(c.timestamp) });
+      if (c.directory) walk(c);
+      else out.push({ kind: 'mega', name: c.name, size: c.size, node: c, ts: msOf(c.timestamp) });
     }
   })(root);
   return out;
@@ -197,10 +248,11 @@ function fetchNode(c, onProg) {
 
 /* ---------- Яндекс Диск ---------- */
 const YAPI = 'https://cloud-api.yandex.net/v1/disk/public/resources';
+const parse = (d) => (typeof d === 'string' ? JSON.parse(d) : d);
 async function yget(url) {
   const r = await withTimeout(CapacitorHttp.get({ url }), 30000);
   if (r.status !== 200) throw new Error('Яндекс Диск: код ' + r.status);
-  return typeof r.data === 'string' ? JSON.parse(r.data) : r.data;
+  return parse(r.data);
 }
 async function listYandex(link) {
   const out = [];
@@ -241,7 +293,7 @@ async function yandexDownload(c, label) {
   } finally { clearInterval(wd); progCb = null; }
 }
 
-/* ---------- общее ---------- */
+/* ---------- скачивание и копирование ---------- */
 async function downloadOne(c, label) {
   progress(0);
   if (c.kind === 'yandex') {
@@ -308,7 +360,7 @@ async function tap(it) {
 
 async function refresh() {
   const link = await getLink();
-  const links = link.split(/\s+/).filter(Boolean);
+  const links = lines(link);
   if (!links.length) { say('Не указана ссылка', true); showDlg(); return; }
   setBusy(true);
   say('Обновляю список…');
@@ -326,6 +378,7 @@ async function refresh() {
   } else {
     all.sort((a, b) => (b.ts || 0) - (a.ts || 0));   // новые сверху
     cloud = all;
+    await markFresh(all);
     say(bad ? `Часть папок не открылась (${bad}): ${lastErr}` : (all.length ? 'Файлов: ' + all.length : 'В папке пусто'), !!bad);
   }
   await readLocal();
@@ -354,7 +407,7 @@ async function clearAll() {
   if (busy) return;
   await readLocal();
   if (!local.size) { say('Удалять нечего'); return; }
-  if (!confirm('Удалить все скачанные файлы с телефона? (В облаке они останутся)')) return;
+  if (!(await ask('Удалить все скачанные файлы с телефона? В облаке они останутся.', 'Удалить'))) return;
   setBusy(true);
   try {
     await Filesystem.rmdir({ path: FOLDER, directory: DIR, recursive: true });
@@ -367,28 +420,14 @@ async function clearAll() {
   setBusy(false);
 }
 
-/* ---------- отправка и удаление в облаке (для владельца) ---------- */
-async function pget(k) {
-  let v = '';
-  try { v = (await Preferences.get({ key: k })).value || ''; } catch (e) {}
-  if (!v) { try { v = localStorage.getItem(k) || ''; } catch (e) {} }
-  return v;
-}
-async function pset(k, v) {
-  try { await Preferences.set({ key: k, value: v }); } catch (e) {}
-  try { localStorage.setItem(k, v); } catch (e) {}
-}
-const dmsg = (t, err) => { $('dmsg').textContent = t || ''; $('dmsg').style.color = err ? '#ff8a8a' : '#8fe3b0'; };
-const parse = (d) => (typeof d === 'string' ? JSON.parse(d) : d);
+/* ---------- настройки: отправка и удаление (Яндекс Диск) ---------- */
+const dmsg = (t, err) => { $('dmsg').textContent = t || ''; $('dmsg').className = err ? 'err' : ''; };
 const idOf = (u) => u.split(/[?#]/)[0].split('/').filter(Boolean).pop();
-async function linkOf(kind) {
-  const re = kind === 'yandex' ? /disk\.yandex\.|yadi\.sk|disk\.360\./i : /mega\.(nz|io|co\.nz)/i;
-  const l = lines(await getLink()).find((x) => re.test(x));
-  if (!l) throw new Error('Нет ссылки на папку ' + (kind === 'yandex' ? 'Яндекса' : 'MEGA'));
+async function yandexLink() {
+  const l = lines(await getLink()).find((x) => /disk\.yandex\.|yadi\.sk|disk\.360\./i.test(x));
+  if (!l) throw new Error('Нет ссылки на папку Яндекс Диска');
   return l;
 }
-
-// Яндекс
 const YD = 'https://cloud-api.yandex.net/v1/disk';
 async function yauth(method, url) {
   const t = (await pget('ytoken')).trim();
@@ -404,12 +443,11 @@ async function yFolder(link) {
   return f.path.replace(/\/$/, '');
 }
 async function yandexUpload(name, text) {
-  const folder = await yFolder(await linkOf('yandex'));
+  const folder = await yFolder(await yandexLink());
   const r = await yauth('GET', `${YD}/resources/upload?path=${encodeURIComponent(folder + '/' + name)}&overwrite=true`);
   if (r.status !== 200) throw new Error('Яндекс: код ' + r.status);
-  const href = parse(r.data).href;
   const u = await withTimeout(CapacitorHttp.put({
-    url: href, headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+    url: parse(r.data).href, headers: { 'Content-Type': 'text/plain; charset=utf-8' },
     data: toB64(new TextEncoder().encode(text)), dataType: 'file'
   }), 30000);
   if (u.status >= 300) throw new Error('Яндекс: загрузка не удалась, код ' + u.status);
@@ -421,115 +459,35 @@ async function yandexDelete(c) {
   if (r.status >= 300) throw new Error('Яндекс: код ' + r.status);
 }
 
-// MEGA (нужны почта и пароль аккаунта, в котором лежит эта папка)
-async function megaLogin() {
-  if (megaSt) return megaSt;
-  const email = (await pget('memail')).trim(), password = await pget('mpass');
-  if (!email || !password) throw new Error('Не указаны почта и пароль MEGA');
-  dmsg('Вхожу в MEGA (до минуты)…');
-  megaSt = await withTimeout(new Storage({ email, password, keepalive: false }).ready, 90000);
-  return megaSt;
-}
-const nmOf = (d) => String(d.name || (d.attributes && d.attributes.n) || '').trim();
-const norm = (t) => String(t || '').toLowerCase().replace(/\s+/g, ' ').trim();
-async function megaFolder(st) {
-  // номер в ссылке — не внутренний номер папки, поэтому ищем её в аккаунте несколькими способами
-  const link = await linkOf('mega');
-  const root = File.fromURL(link);
-  await withTimeout(root.loadAttributes(), 30000);
-  const kids = root.children || [];
-  const ids = kids.map((c) => c.nodeId), names = kids.map((c) => c.name);
-  const files = st.files || {};
-  const all = Object.values(files);
-  const dirs = all.filter((f) => f.directory);
-  const hasKid = (d, test) => (d.children || []).some(test);
-  const info = [];
-  let f = null;
-
-  // 1. имя, вписанное вручную
-  const typed = (await pget('mfolder')).trim();
-  if (typed) {
-    const same = dirs.filter((d) => norm(nmOf(d)) === norm(typed));
-    f = same.find((d) => hasKid(d, (ch) => names.includes(ch.name))) || same[0] || null;
-  }
-  // 2. внутренний номер корня папки из ссылки
-  if (!f && root.nodeId && files[root.nodeId] && files[root.nodeId].directory) f = files[root.nodeId];
-  // 3. список опубликованных ссылок аккаунта: номер из ссылки -> настоящий номер папки
-  if (!f) {
-    const m = link.match(/folder\/([^#\/?]+)/) || link.match(/#F!([^!]+)!/);
-    const ph = m && m[1];
-    if (ph && st.api) {
-      try {
-        const r = await withTimeout(st.api.request({ a: 'f', c: 1 }), 90000);
-        const list = (r && r.ph) || [];
-        info.push('опубликованных ссылок в аккаунте: ' + list.length);
-        const e = list.find((x) => x.ph === ph);
-        if (e && files[e.h]) f = files[e.h];
-      } catch (e) { info.push('список ссылок: ' + (e.message || e)); }
-    }
-  }
-  // 4. по файлам внутри
-  if (!f && ids.length) {
-    const k = all.find((x) => ids.includes(x.nodeId));
-    if (k) f = k.parent || dirs.find((d) => hasKid(d, (ch) => ch.nodeId === k.nodeId)) || null;
-  }
-  // 5. по имени папки из ссылки
-  if (!f && root.name) {
-    const same = dirs.filter((d) => norm(nmOf(d)) === norm(root.name));
-    f = same.find((d) => hasKid(d, (ch) => names.includes(ch.name))) || same[0] || null;
-  }
-  if (!f) {
-    const named = dirs.filter((d) => nmOf(d));
-    throw new Error(`Папка не найдена. В аккаунте узлов: ${all.length}, папок: ${dirs.length}, из них с читаемым именем: ${named.length}. `
-      + `Файлов из ссылки найдено в аккаунте: ${ids.filter((i) => files[i]).length} из ${ids.length}. ${info.join('; ')}. `
-      + `Имя папки из ссылки: «${root.name}». Примеры папок: ${named.slice(0, 10).map(nmOf).join(', ') || 'нет'}.`);
-  }
-  return f;
-}
-async function megaUpload(name, text) {
-  const st = await megaLogin();
-  const folder = await megaFolder(st);
-  for (const ch of folder.children || []) if (ch.name === name) await ch.delete(true);
-  const bytes = new TextEncoder().encode(text);
-  await withTimeout(folder.upload({ name, size: bytes.length }, bytes).complete, 60000);
-}
-async function megaDelete(c) {
-  const st = await megaLogin();
-  const f = st.files[c.node.nodeId];
-  if (!f) throw new Error('Файл не найден в аккаунте MEGA');
-  await f.delete(true);
-}
-
 function fillDel() {
   const s = $('delSel'); if (!s) return;
   s.innerHTML = '';
-  cloud.forEach((c, i) => {
+  const ys = cloud.filter((c) => c.kind === 'yandex');
+  if (!ys.length) {
+    const o = document.createElement('option'); o.value = ''; o.textContent = 'Нет файлов на Яндекс Диске'; s.appendChild(o); return;
+  }
+  for (const c of ys) {
     const o = document.createElement('option');
-    o.value = i; o.textContent = (c.kind === 'yandex' ? 'Я · ' : 'M · ') + c.name;
+    o.value = cloud.indexOf(c); o.textContent = c.name;
     s.appendChild(o);
-  });
+  }
 }
 
 async function saveAll() {
   const v = lines($('link').value).join('\n');
-  if (v) await setLink(v);   // пустое значение ссылку не затирает
+  if (v) await pset('link', v);   // пустое значение ссылку не затирает
   await pset('ytoken', $('ytoken').value.trim());
-  await pset('memail', $('memail').value.trim());
-  await pset('mpass', $('mpass').value);
-  await pset('mfolder', $('mfolder').value.trim());
-  megaSt = null;
 }
 
 async function sendText() {
   const name = safe($('tname').value.trim()), body = $('tbody').value;
   if (!name || !body.trim()) { dmsg('Заполни название и текст', true); return; }
-  const fn = name + '.txt';
   $('bSend').disabled = true;
   try {
     await saveAll();
     dmsg('Отправляю…');
-    if ($('dest').value === 'yandex') await yandexUpload(fn, body); else await megaUpload(fn, body);
-    dmsg('✓ Отправлено: ' + fn);
+    await yandexUpload(name + '.txt', body);
+    dmsg('✓ Отправлено: ' + name + '.txt');
     $('tbody').value = '';
     await refresh();
   } catch (e) { dmsg('Ошибка: ' + (e.message || e), true); }
@@ -537,29 +495,27 @@ async function sendText() {
 }
 
 async function deleteCloud() {
-  const c = cloud[+$('delSel').value];
+  const v = $('delSel').value;
+  const c = v === '' ? null : cloud[+v];
   if (!c) { dmsg('Нечего удалять', true); return; }
-  if (!confirm(`Удалить «${c.name}» из облака навсегда?`)) return;
+  if (!(await ask(`Удалить «${c.name}» из Яндекс Диска навсегда?`, 'Удалить'))) return;
   $('bDel').disabled = true;
   try {
     await saveAll();
     dmsg('Удаляю…');
-    if (c.kind === 'yandex') await yandexDelete(c); else await megaDelete(c);
+    await yandexDelete(c);
     dmsg('✓ Удалено: ' + c.name);
     await refresh();
   } catch (e) { dmsg('Ошибка: ' + (e.message || e), true); }
   $('bDel').disabled = false;
 }
 
-// настройки: долгое нажатие на заголовок
+// настройки открываются долгим нажатием на заголовок (3 секунды)
 function showDlg() {
   getLink().then((v) => { $('link').value = v; });
   pget('ytoken').then((v) => { $('ytoken').value = v; });
-  pget('memail').then((v) => { $('memail').value = v; });
-  pget('mpass').then((v) => { $('mpass').value = v; });
-  pget('mfolder').then((v) => { $('mfolder').value = v; });
   fillDel(); dmsg('');
-  $('dlg').style.display = 'flex';
+  $('dlg').style.display = 'block';
 }
 let pressTimer;
 $('title').addEventListener('touchstart', () => { pressTimer = setTimeout(showDlg, 3000); });
@@ -586,6 +542,7 @@ window.addEventListener('error', (e) => say('Сбой: ' + e.message, true));
 window.addEventListener('unhandledrejection', (e) => { say('Сбой: ' + ((e.reason && e.reason.message) || e.reason), true); setBusy(false); });
 
 (async () => {
+  document.querySelectorAll('[data-i]').forEach((el) => { el.outerHTML = svg(el.dataset.i); });
   $('ver').textContent = 'сборка ' + VERSION;
   try { Filesystem.addListener('progress', (p) => { if (progCb) progCb(p.bytes, p.contentLength); }); } catch (e) {}
   try { await Filesystem.requestPermissions(); } catch (e) {}
