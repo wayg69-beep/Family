@@ -148,12 +148,12 @@ function render() {
     const t = document.createElement('div');
     t.className = `tile k-${ti.c}` + (it.text ? ' txt' : it.done ? ' ok' : '') + (it.fresh ? ' fresh' : '');
     let pill;
-    if (it.text) pill = svg('copy') + '<span>Скопировать</span>';
+    if (it.text) pill = svg('copy') + '<span>Копировать</span>';
     else if (it.done) pill = svg('check') + '<span>Открыть</span>';
     else pill = svg('download') + '<span>Скачать</span>';
-    const sz = (!it.text && !it.done) ? `<div class="sz">${mb(it.size)}</div>` : '';
-    t.innerHTML = `<div class="badge">${svg(ti.i)}</div><div class="nm"></div>${sz}<div class="pill">${pill}</div>`;
-    t.children[1].textContent = it.text ? it.name.replace(/\.txt$/i, '') : it.name;
+    const sz = `<div class="sz">${it.text ? 'Текст' : mb(it.size)}</div>`;
+    t.innerHTML = `<div class="badge">${svg(ti.i)}</div><div class="nmw"><div class="nm"></div></div>${sz}<div class="pill">${pill}</div>`;
+    t.querySelector('.nm').textContent = it.text ? it.name.replace(/\.txt$/i, '') : it.name;
     t.onclick = () => tap(it);
     grid.appendChild(t);
   }
