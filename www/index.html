@@ -5,80 +5,146 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>Обменник</title>
 <style>
+  :root{
+    --bg:#0d1117; --surface:#161b22; --surface2:#1b222c; --line:#2a323d;
+    --text:#f1f4f9; --muted:#9aa5b4;
+    --blue:#2f6df6; --green:#169c57; --orange:#e5700b; --pink:#d81b72; --red:#d63b3b; --gray:#3a4350;
+  }
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-  html,body{margin:0;height:100%;font-family:sans-serif;background:#0f1115;color:#e8e8e8}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font-family:Roboto,system-ui,-apple-system,"Segoe UI",sans-serif}
+  .svg{width:1em;height:1em;display:block;flex:none}
   #app{display:flex;flex-direction:column;height:100%}
-  header{padding:calc(14px + env(safe-area-inset-top)) 16px 10px;background:#181b22;user-select:none;-webkit-user-select:none}
-  header h1{margin:0;font-size:30px;color:#fff}
-  #status{font-size:21px;min-height:28px;margin-top:6px;color:#9ecbff}
-  #status.err{color:#ff8a8a}
-  #bar{height:8px;background:#2a2f3a;border-radius:4px;margin-top:8px;overflow:hidden;display:none}
-  #bar div{height:100%;width:0;background:#34d399}
-  #grid{flex:1;overflow-y:auto;padding:12px;display:grid;grid-template-columns:1fr 1fr;gap:12px;align-content:start}
-  .tile{background:#232730;border:3px solid #2f6fd0;border-radius:20px;padding:14px 8px;text-align:center;min-height:170px;display:flex;flex-direction:column;align-items:center;justify-content:center}
-  .tile.ok{border-color:#22a35a}
-  .tile:active{filter:brightness(1.5)}
-  .t-apk{background:#1d3324}.t-img{background:#1c3044}.t-vid{background:#2b2444}.t-aud{background:#3a2236}
-  .t-txt{background:#38311a}.t-pdf{background:#3a2222}.t-doc{background:#1d3438}.t-oth{background:#232730}
-  .ico{font-size:64px;line-height:1}
-  .nm{font-size:21px;font-weight:bold;margin:8px 0 4px;word-break:break-word;max-height:3.6em;overflow:hidden;color:#fff}
-  .st{font-size:17px;color:#aab}
-  .ok .st{color:#5ee19a;font-weight:bold}
-  .empty{grid-column:1/-1;text-align:center;font-size:24px;padding:40px 10px;color:#99a}
-  nav{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:10px 10px calc(10px + env(safe-area-inset-bottom));background:#181b22}
-  nav button{font-size:22px;font-weight:bold;padding:14px 2px;border:0;border-radius:18px;color:#fff}
-  #bRefresh{background:#1e5fbf}
-  #bAll{background:#178a43}
-  #bView.orange{background:#d9690b}
-  #bView.pink{background:#d6336c}
-  #bClear{background:#b3261e}
-  .tile.txt{border-color:#d4a017}
-  .tile.txt .st{color:#f5c542;font-weight:bold}
-  nav button:active{filter:brightness(1.3)}
-  nav button:disabled{opacity:.45}
-  #dlg{position:fixed;inset:0;background:#000c;display:none;align-items:flex-start;justify-content:center;padding:20px;overflow-y:auto}
-  #dlg .box{background:#242936;border-radius:16px;padding:18px;width:100%;color:#fff}
-  #dlg input,#dlg textarea,#dlg select{width:100%;font-size:16px;padding:10px;margin:6px 0;background:#0f1115;color:#fff;border:1px solid #556;border-radius:8px}
-  #dlg button{font-size:18px;padding:12px 16px;border:0;border-radius:10px;margin:4px 8px 4px 0;color:#fff;background:#1e5fbf}
-  #dlg #bCancel{background:#555}
-  #dlg #bSend{background:#178a43}
-  #dlg #bDel{background:#b3261e}
-  #dlg hr{border:0;border-top:1px solid #455;margin:14px 0}
-  #dmsg{min-height:22px;font-size:16px;margin:6px 0}
+
+  header{display:flex;align-items:center;gap:14px;padding:calc(14px + env(safe-area-inset-top)) 18px 8px;user-select:none;-webkit-user-select:none}
+  .brand{width:48px;height:48px;flex:none}
+  .brand svg{width:100%;height:100%;display:block}
+  header h1{margin:0;font-size:32px;line-height:1.1;font-weight:800;letter-spacing:-.3px}
+  #ver{font-size:14px;color:var(--muted);margin-top:2px}
+
+  #status{margin:6px 16px 0;padding:12px 16px;border-radius:16px;background:rgba(47,109,246,.16);color:#bcd3ff;font-size:19px;line-height:1.3;font-weight:500}
+  #status:empty{display:none}
+  #status.err{background:rgba(214,59,59,.18);color:#ffb4b4}
+  #bar{display:none;height:10px;margin:10px 16px 0;background:var(--surface2);border-radius:6px;overflow:hidden}
+  #bar div{height:100%;width:0;background:linear-gradient(90deg,#2f6df6,#38c98a);border-radius:6px;transition:width .2s}
+
+  #grid{flex:1;overflow-y:auto;padding:14px 16px 18px;display:grid;grid-template-columns:1fr 1fr;gap:14px;align-content:start}
+  .empty{grid-column:1/-1;text-align:center;font-size:24px;padding:60px 10px;color:var(--muted)}
+
+  .tile{--bd:#35599f;position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;
+    min-height:200px;padding:18px 12px 16px;border-radius:26px;border:3px solid var(--bd);
+    background:linear-gradient(rgba(var(--c),.11),rgba(var(--c),.11)),var(--surface);transition:transform .08s}
+  .tile:active{transform:scale(.97)}
+  .tile.ok{--bd:#27a36a}
+  .tile.txt{--bd:#caa21a}
+  .badge{flex:none;width:76px;height:76px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:40px;
+    background:rgba(var(--c),.2);color:rgb(var(--c))}
+  .nm{flex:none;margin:12px 0 8px;font-size:20px;line-height:1.2;font-weight:700;word-break:break-word;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+  .sz{font-size:15px;color:var(--muted);margin:-2px 0 8px}
+  .pill{white-space:nowrap;display:inline-flex;align-items:center;gap:7px;padding:7px 14px;border-radius:999px;font-size:16px;font-weight:600;
+    background:rgba(88,140,235,.2);color:#a9c6ff}
+  .pill .svg{font-size:18px}
+  .tile.ok .pill{background:rgba(39,163,106,.22);color:#7fe3ac}
+  .tile.txt .pill{background:rgba(245,197,66,.2);color:#ffd978}
+  .k-apk{--c:74,222,128}.k-img{--c:96,165,250}.k-vid{--c:167,139,250}.k-aud{--c:244,114,182}
+  .k-txt{--c:251,191,36}.k-pdf{--c:248,113,113}.k-docx{--c:45,212,191}.k-oth{--c:148,163,184}
+
+  @keyframes fresh{
+    0%,100%{border-color:var(--bd);box-shadow:0 0 0 0 rgba(255,227,138,0)}
+    50%{border-color:#ffe38a;box-shadow:0 0 0 5px rgba(255,227,138,.28)}
+  }
+  .tile.fresh{animation:fresh .9s ease-in-out 3}
+
+  nav{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:12px 14px calc(12px + env(safe-area-inset-bottom));background:var(--surface);border-top:1px solid var(--line)}
+
+  .b{display:flex;align-items:center;justify-content:center;gap:10px;border:0;border-radius:20px;color:#fff;font:inherit;font-weight:700;font-size:20px;
+    background:var(--gray);transition:transform .08s,filter .08s}
+  .b:active{transform:scale(.97);filter:brightness(1.15)}
+  .b:disabled{opacity:.45}
+  nav .b{flex-direction:column;gap:6px;height:88px}
+  nav .b .svg{font-size:30px}
+  .blue{background:var(--blue)}.green{background:var(--green)}.orange{background:var(--orange)}
+  .pink{background:var(--pink)}.red{background:var(--red)}.gray{background:var(--gray)}
+  .sm{height:54px;padding:0 20px;font-size:18px;border-radius:16px}
+  .sm .svg{font-size:22px}
+
+  /* окна */
+  #dlg,#ask{position:fixed;inset:0;background:rgba(5,8,12,.82);display:none;z-index:10}
+  #dlg{background:var(--bg)}
+  #dlg{overflow-y:auto;padding:calc(14px + env(safe-area-inset-top)) 14px calc(20px + env(safe-area-inset-bottom))}
+  #ask{align-items:center;justify-content:center;padding:24px;z-index:20}
+  .sheet{max-width:640px;margin:0 auto}
+  .sheet h2{margin:4px 4px 14px;font-size:26px}
+  .card{background:var(--surface);border:1px solid var(--line);border-radius:22px;padding:16px;margin-bottom:12px}
+  .card h3{margin:0 0 4px;font-size:19px}
+  .hint{margin:0 0 10px;font-size:15px;color:var(--muted);line-height:1.35}
+  input,textarea,select{display:block;width:100%;margin:8px 0;padding:14px 16px;font:inherit;font-size:17px;color:var(--text);
+    background:#0d1117;border:1.5px solid var(--line);border-radius:14px;outline:none}
+  input:focus,textarea:focus,select:focus{border-color:var(--blue)}
+  textarea{resize:none;line-height:1.35}
+  select{height:56px;padding:0 50px 0 16px;appearance:none;-webkit-appearance:none;
+    background:#0d1117 url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='22' height='22' viewBox='0 0 24 24' fill='none' stroke='%239aa5b4' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'><path d='m6 9 6 6 6-6'/></svg>") no-repeat right 16px center/22px}
+  ::placeholder{color:#6b7684}
+  #dmsg{min-height:24px;margin:4px 4px 10px;font-size:17px;line-height:1.35;color:#8fe3b0}
+  #dmsg.err{color:#ffb4b4}
+  .actions{display:flex;gap:10px}
+  .actions .b{flex:1}
+  .askbox{width:100%;max-width:440px;background:var(--surface2);border:1px solid var(--line);border-radius:24px;padding:22px}
+  .askbox p{margin:0 0 20px;font-size:21px;line-height:1.35}
+  .askbox .row{display:flex;gap:10px}
+  .askbox .b{flex:1;height:58px}
 </style>
 </head>
 <body>
 <div id="app">
-  <header><h1 id="title">Все файлы</h1><div id="status"></div><div id="ver" style="font-size:14px;color:#778;margin-top:4px"></div><div id="bar"><div></div></div></header>
-  <div id="grid"></div>
+  <header>
+    <div class="brand"><svg viewBox="0 0 108 108"><rect width="108" height="108" rx="26" fill="#E83E8C"/><path fill="#fff" d="M28,35 H62 V27 L82,40 L62,53 V45 H28 Z"/><path fill="#fff" d="M80,63 H46 V55 L26,68 L46,81 V73 H80 Z"/></svg></div>
+    <div><h1 id="title">Все файлы</h1><div id="ver"></div></div>
+  </header>
+  <div id="status"></div>
+  <div id="bar"><div></div></div>
+  <main id="grid"></main>
   <nav>
-    <button id="bRefresh">🔄<br>Обновить</button>
-    <button id="bAll">⬇️<br>Скачать всё</button>
-    <button id="bView" class="orange">📁<br>Скачанные</button>
-    <button id="bClear">🗑️<br>Очистить</button>
+    <button id="bRefresh" class="b blue"><span data-i="refresh"></span><span>Обновить</span></button>
+    <button id="bAll" class="b green"><span data-i="download"></span><span>Скачать всё</span></button>
+    <button id="bView" class="b orange"></button>
+    <button id="bClear" class="b red"><span data-i="trash"></span><span>Очистить</span></button>
   </nav>
 </div>
-<div id="dlg"><div class="box">
-  <b>Ссылки на папки (MEGA или Яндекс Диск), каждая с новой строки</b>
-  <textarea id="link" rows="4" placeholder="https://mega.nz/folder/...#...&#10;https://disk.yandex.ru/d/..."></textarea>
-  <hr>
-  <b>Доступ для отправки текста (хранится только на этом телефоне)</b>
-  <input id="ytoken" placeholder="Яндекс: OAuth-токен">
-  <input id="memail" placeholder="MEGA: почта" autocapitalize="off">
-  <input id="mpass" type="password" placeholder="MEGA: пароль">
-  <input id="mfolder" placeholder="MEGA: имя папки в аккаунте (если сама не находит)">
-  <hr>
-  <b>Отправить текст в облако</b>
-  <select id="dest"><option value="yandex">Яндекс Диск</option><option value="mega">MEGA</option></select>
-  <input id="tname" placeholder="Название (например: Пароль от вайфая)">
-  <textarea id="tbody" rows="4" placeholder="Текст, который бабушка скопирует"></textarea>
-  <button id="bSend">📤 Отправить</button>
-  <hr>
-  <b>Удалить файл из облака</b>
-  <select id="delSel"></select>
-  <button id="bDel">🗑️ Удалить из облака</button>
+
+<div id="dlg"><div class="sheet">
+  <h2>Настройки</h2>
+  <section class="card">
+    <h3>Ссылки на папки</h3>
+    <p class="hint">MEGA или Яндекс Диск, каждая с новой строки</p>
+    <textarea id="link" rows="4" placeholder="https://mega.nz/folder/...#...&#10;https://disk.yandex.ru/d/..."></textarea>
+  </section>
+  <section class="card">
+    <h3>Яндекс Диск: доступ</h3>
+    <p class="hint">Нужен, чтобы отправлять и удалять файлы. Хранится только на этом телефоне.</p>
+    <input id="ytoken" placeholder="OAuth-токен" autocapitalize="off" autocomplete="off">
+  </section>
+  <section class="card">
+    <h3>Отправить текст</h3>
+    <p class="hint">Бабушка нажмёт на него, и текст скопируется</p>
+    <input id="tname" placeholder="Название, например: Пароль от вайфая">
+    <textarea id="tbody" rows="4" placeholder="Сам текст"></textarea>
+    <button id="bSend" class="b green sm"><span data-i="send"></span><span>Отправить</span></button>
+  </section>
+  <section class="card">
+    <h3>Удалить из Яндекс Диска</h3>
+    <select id="delSel"></select>
+    <button id="bDel" class="b red sm"><span data-i="trash"></span><span>Удалить</span></button>
+  </section>
   <div id="dmsg"></div>
-  <button id="bSave">Сохранить и закрыть</button><button id="bCancel">Закрыть</button>
+  <div class="actions">
+    <button id="bSave" class="b blue sm"><span data-i="check"></span><span>Сохранить</span></button>
+    <button id="bCancel" class="b gray sm">Закрыть</button>
+  </div>
+</div></div>
+
+<div id="ask"><div class="askbox">
+  <p id="askText"></p>
+  <div class="row"><button id="askNo" class="b gray">Отмена</button><button id="askOk" class="b red">Да</button></div>
 </div></div>
 <script src="app.js"></script>
 </body>
