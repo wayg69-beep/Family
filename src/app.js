@@ -5,6 +5,7 @@ import { Preferences } from '@capacitor/preferences';
 import { Clipboard } from '@capacitor/clipboard';
 import { FileOpener } from '@capacitor-community/file-opener';
 import { DEFAULT_LINK } from './link.js';
+import { BUILD_TIME } from './version.js';
 
 const Installer = registerPlugin('Installer');
 const DIR = Directory.External;   // Android/data/com.family.files/files
@@ -383,6 +384,36 @@ async function refresh() {
   await readLocal();
   render();
   setBusy(false);
+  await checkOta();
+}
+
+/* ---------- обновление приложения (как OTA) ---------- */
+// Если в облаке лежит файл «Обменник.apk» новее установленной версии — предлагаем обновиться
+const OTA_NAMES = ['обменник.apk', 'obmennik.apk'];
+let otaAsked = false;
+async function checkOta() {
+  if (otaAsked || busy) return;
+  const c = cloud.find((x) => OTA_NAMES.includes(x.name.toLowerCase()));
+  if (!c) return;
+  const key = keyOf(c);
+  if (key === (await pget('ota_done'))) return;
+  if (!(c.ts > BUILD_TIME)) { await pset('ota_done', key); return; }   // не новее — не беспокоим
+  otaAsked = true;
+  if (!(await ask('Вышла новая версия «Обменника». Скачать и установить?', 'Обновить', false))) return;
+  setBusy(true);
+  try {
+    if (local.get(safe(c.name)) !== c.size) await downloadOne(c, 'Скачиваю обновление: ');
+    await pset('ota_done', key);
+    say('Обновление скачано — подтверди установку');
+    render();
+  } catch (e) {
+    progress(null);
+    say('Ошибка обновления: ' + (e.message || e), true);
+    setBusy(false);
+    return;
+  }
+  setBusy(false);
+  await openFile(c.name);
 }
 
 async function downloadAll() {
