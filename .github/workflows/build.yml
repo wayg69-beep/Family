@@ -32,7 +32,7 @@ jobs:
           fi
 
       - name: Номер сборки
-        run: echo "export const VERSION = \"${{ github.run_number }}\";" > src/version.js
+        run: echo "export const VERSION = \"${{ github.run_number }}\"; export const BUILD_TIME = $(date +%s)000;" > src/version.js
 
       - run: npm install
       - run: npm run build
