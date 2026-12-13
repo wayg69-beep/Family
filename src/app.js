@@ -5,7 +5,6 @@ import { Preferences } from '@capacitor/preferences';
 import { Clipboard } from '@capacitor/clipboard';
 import { FileOpener } from '@capacitor-community/file-opener';
 import { DEFAULT_LINK } from './link.js';
-import { VERSION } from './version.js';
 
 const Installer = registerPlugin('Installer');
 const DIR = Directory.External;   // Android/data/com.family.files/files
@@ -543,7 +542,6 @@ window.addEventListener('unhandledrejection', (e) => { say('Сбой: ' + ((e.re
 
 (async () => {
   document.querySelectorAll('[data-i]').forEach((el) => { el.outerHTML = svg(el.dataset.i); });
-  $('ver').textContent = 'сборка ' + VERSION;
   try { Filesystem.addListener('progress', (p) => { if (progCb) progCb(p.bytes, p.contentLength); }); } catch (e) {}
   try { await Filesystem.requestPermissions(); } catch (e) {}
   await readLocal(); render(); await refresh();
