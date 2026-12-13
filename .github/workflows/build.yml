@@ -45,6 +45,9 @@ jobs:
           package com.family.files;
 
           import android.os.Bundle;
+          import android.view.View;
+          import android.view.Window;
+          import android.view.WindowManager;
           import com.getcapacitor.BridgeActivity;
 
           public class MainActivity extends BridgeActivity {
@@ -52,6 +55,19 @@ jobs:
               public void onCreate(Bundle savedInstanceState) {
                   registerPlugin(InstallerPlugin.class);
                   super.onCreate(savedInstanceState);
+                  // статус-бар и нижняя панель в цвет приложения, светлые значки
+                  Window w = getWindow();
+                  w.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS
+                      | WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION);
+                  w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+                  int bar = 0xFF161B22;
+                  w.setStatusBarColor(bar);
+                  w.setNavigationBarColor(bar);
+                  View d = w.getDecorView();
+                  int f = d.getSystemUiVisibility();
+                  f &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+                  f &= ~View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+                  d.setSystemUiVisibility(f);
               }
           }
           JAVA
