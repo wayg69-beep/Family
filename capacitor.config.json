@@ -4,5 +4,6 @@
   "webDir": "www",
   "android": {
     "allowMixedContent": true
-  }
+  },
+  "backgroundColor": "#0d1117"
 }
