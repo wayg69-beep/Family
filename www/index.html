@@ -27,24 +27,28 @@
   #bar{display:none;height:10px;margin:10px 16px 0;background:var(--surface2);border-radius:6px;overflow:hidden}
   #bar div{height:100%;width:0;background:linear-gradient(90deg,#2f6df6,#38c98a);border-radius:6px;transition:width .2s}
 
-  #grid{flex:1;overflow-y:auto;padding:14px 16px 18px;display:grid;grid-template-columns:1fr 1fr;gap:14px;align-content:start}
+  #grid{flex:1;overflow-y:auto;padding:14px 16px 18px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-content:start}
   .empty{grid-column:1/-1;text-align:center;font-size:24px;padding:60px 10px;color:var(--muted)}
 
-  .tile{--bd:#35599f;position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;
-    min-height:200px;padding:18px 12px 16px;border-radius:26px;border:3px solid var(--bd);
+  .tile{--bd:#35599f;position:relative;display:flex;flex-direction:column;align-items:stretch;text-align:center;min-width:0;
+    padding:14px 10px;border-radius:26px;border:3px solid var(--bd);
     background:linear-gradient(rgba(var(--c),.11),rgba(var(--c),.11)),var(--surface);transition:transform .08s}
   .tile:active{transform:scale(.97)}
   .tile.ok{--bd:#27a36a}
   .tile.txt{--bd:#caa21a}
-  .badge{flex:none;width:76px;height:76px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:40px;
+  /* фиксированные зоны: иконка, название (до 3 строк), размер, кнопка — ничего не плавает */
+  .badge{flex:none;align-self:center;width:68px;height:68px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:36px;
     background:rgba(var(--c),.2);color:rgb(var(--c))}
-  .nm{flex:none;margin:12px 0 8px;font-size:20px;line-height:1.2;font-weight:700;word-break:break-word;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
-  .sz{font-size:15px;color:var(--muted);margin:-2px 0 8px}
-  .pill{white-space:nowrap;display:inline-flex;align-items:center;gap:7px;padding:7px 14px;border-radius:999px;font-size:16px;font-weight:600;
-    background:rgba(88,140,235,.2);color:#a9c6ff}
+  .nmw{flex:none;height:74px;display:flex;align-items:center;justify-content:center;margin:8px 0 2px}
+  .nm{width:100%;font-size:19px;line-height:1.2;font-weight:700;overflow-wrap:anywhere;word-break:break-word;
+    display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+  .sz{flex:none;height:22px;line-height:22px;font-size:15px;color:var(--muted);margin-bottom:6px;white-space:nowrap}
+  .pill{flex:none;display:flex;align-items:center;justify-content:center;gap:5px;height:44px;padding:0 6px;border-radius:999px;
+    font-size:16px;font-weight:700;white-space:nowrap;overflow:hidden;background:rgba(88,140,235,.2);color:#a9c6ff}
   .pill .svg{font-size:18px}
   .tile.ok .pill{background:rgba(39,163,106,.22);color:#7fe3ac}
   .tile.txt .pill{background:rgba(245,197,66,.2);color:#ffd978}
+  @media (max-width:345px){.pill{font-size:14px;gap:4px}.pill .svg{font-size:16px}.nm{font-size:17px}#grid{gap:10px;padding-left:12px;padding-right:12px}}
   .k-apk{--c:74,222,128}.k-img{--c:96,165,250}.k-vid{--c:167,139,250}.k-aud{--c:244,114,182}
   .k-txt{--c:251,191,36}.k-pdf{--c:248,113,113}.k-docx{--c:45,212,191}.k-oth{--c:148,163,184}
 
